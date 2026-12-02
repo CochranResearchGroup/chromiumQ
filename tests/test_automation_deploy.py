@@ -47,6 +47,18 @@ class DeploymentTests(unittest.TestCase):
         (self.root / 'old/previous-browser').write_bytes(b'previous browser')
         (self.root / 'current').symlink_to('old')
 
+    def test_bind_config_replaces_the_legacy_manifest_key(self):
+        self.original['service']['browserBuildManifests'] = {
+            'stealthcdp_chromium': {'manifestPath': 'previous', 'retained': True},
+            'stock_chrome': {'manifestPath': 'stock'},
+        }
+        config = m.bind_config(self.original, self.root, self.manifest)
+        self.assertEqual(config['service']['browserBuildManifests'], {
+            'chromiumQ': {'manifestPath': str(self.root / 'manifest.json'), 'retained': True},
+            'stock_chrome': {'manifestPath': 'stock'},
+        })
+        self.assertIn('stealthcdp_chromium', self.original['service']['browserBuildManifests'])
+
     def test_failed_acceptance_restores_config_alias_and_halts(self):
         before = self.config.read_bytes()
         with patch.object(m, 'qualify_agent_browser', side_effect=m.DeploymentError('bad webdriver')):
