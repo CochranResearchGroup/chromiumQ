@@ -19,6 +19,8 @@ import tempfile
 import time
 import uuid
 
+BROWSER_BUILD = 'chromiumQ'
+LEGACY_BUILD_IDS = ('stealthcdp_chromium', 'chromium-stealthcdp')
 EXECUTABLE_ID = 'stealthcdp-chromium-wsl-promoted'
 OWNER_MARKER = '.automation-owned.json'
 
@@ -54,7 +56,14 @@ def bind_config(config, root, manifest):
     """Preserve unrelated user rows and point both managed bindings at one root."""
     config = copy.deepcopy(config)
     service = config.setdefault('service', {})
-    service.setdefault('browserBuildManifests', {}).setdefault('stealthcdp_chromium', {})['manifestPath'] = str(root / 'manifest.json')
+    manifests = service.setdefault('browserBuildManifests', {})
+    declarations = [manifests[key] for key in (BROWSER_BUILD, *LEGACY_BUILD_IDS) if key in manifests]
+    binding = declarations[0] if declarations else {}
+    if any(declaration != binding for declaration in declarations):
+        raise DeploymentError('Conflicting chromiumQ manifest declarations')
+    for legacy_id in LEGACY_BUILD_IDS:
+        manifests.pop(legacy_id, None)
+    manifests[BROWSER_BUILD] = {**binding, 'manifestPath': str(root / 'manifest.json')}
     registry = service.setdefault('browserCapabilityRegistry', {})
     rows = registry.setdefault('browserExecutables', [])
     matches = [row for row in rows if row.get('id') == EXECUTABLE_ID]
@@ -372,7 +381,7 @@ def qualify_agent_browser(executable: Path, manifest: dict, *, agent_browser='ag
         receipt = {'session': session, 'expectedSha256': expected, 'version': version}
         error = None
         try:
-            launch = base + ['--browser-build', 'stealthcdp_chromium', '--browser-host', 'local_headless', '--headed', 'false']
+            launch = base + ['--browser-build', BROWSER_BUILD, '--browser-host', 'local_headless', '--headed', 'false']
             if not installed:
                 launch += ['--executable-path', str(executable)]
             command(launch + ['open', 'about:blank'])
