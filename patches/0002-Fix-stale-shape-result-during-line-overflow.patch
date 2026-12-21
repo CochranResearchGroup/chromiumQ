@@ -1,14 +1,14 @@
-From bcca4f18687839cea0562446a8b17bfb894fbd0f Mon Sep 17 00:00:00 2001
+From e8cda0a8fd78f69266284aeb2b97963d285d5e03 Mon Sep 17 00:00:00 2001
 From: Chromium StealthCDP Repair <automation@users.noreply.github.com>
 Date: Mon, 9 Nov 2026 05:16:55 -0600
 Subject: [PATCH 2/3] Fix stale shape result during line overflow
 
 Reconcile Chromium 157 upstream feature-guarded clearing with the downstream unconditional invariant. Retain the seeded reused-shape regression and consistency check. The old patch failed replay because upstream inserted the feature guard in its context.
 ---
- .../core/layout/inline/line_breaker.cc        | 14 ++++--
+ .../core/layout/inline/line_breaker.cc        | 14 +++--
  .../core/layout/inline/line_breaker.h         | 10 ++++
- .../core/layout/inline/line_breaker_test.cc   | 46 +++++++++++++++++++
- 3 files changed, 65 insertions(+), 5 deletions(-)
+ .../core/layout/inline/line_breaker_test.cc   | 58 +++++++++++++++++++
+ 3 files changed, 77 insertions(+), 5 deletions(-)
 
 diff --git a/third_party/blink/renderer/core/layout/inline/line_breaker.cc b/third_party/blink/renderer/core/layout/inline/line_breaker.cc
 index 6c8e41e99643f..48384332353f0 100644
@@ -67,7 +67,7 @@ index 3a715a17f106f..beb47359a389f 100644
    bool force_non_empty_if_last_line_ = false;
  
 diff --git a/third_party/blink/renderer/core/layout/inline/line_breaker_test.cc b/third_party/blink/renderer/core/layout/inline/line_breaker_test.cc
-index 5c5e94ef4890b..63a61937d3461 100644
+index 5c5e94ef4890b..bfb9915848e24 100644
 --- a/third_party/blink/renderer/core/layout/inline/line_breaker_test.cc
 +++ b/third_party/blink/renderer/core/layout/inline/line_breaker_test.cc
 @@ -141,6 +141,16 @@ class LineBreakerTest : public RenderingTest {
@@ -87,7 +87,7 @@ index 5c5e94ef4890b..63a61937d3461 100644
  TEST_F(LineBreakerTest, FitWithEpsilon) {
    LoadAhem();
    InlineNode node = CreateInlineNode(R"HTML(
-@@ -420,6 +430,42 @@ TEST_F(LineBreakerTest, OverflowMargin) {
+@@ -420,6 +430,54 @@ TEST_F(LineBreakerTest, OverflowMargin) {
    EXPECT_EQ("789", lines[2].first);
  }
  
@@ -115,10 +115,22 @@ index 5c5e94ef4890b..63a61937d3461 100644
 +  ExclusionSpace exclusion_space;
 +  LeadingFloats leading_floats;
 +  LineLayoutOpportunity line_opportunity(available_width);
-+  LineBreaker line_breaker(node, LineBreakerMode::kContent, space,
-+                           line_opportunity, leading_floats,
-+                           /* break_token */ nullptr,
-+                           /* column_spanner_path */ nullptr, &exclusion_space);
++  // Chromium 159 adds a fragmented out-of-flow container after the
++  // spanner path. This inline-only case has neither on either branch.
++  auto make_breaker = [&]<typename Breaker = LineBreaker>() {
++    if constexpr (requires {
++                    Breaker(node, LineBreakerMode::kContent, space,
++                            line_opportunity, leading_floats, nullptr, nullptr,
++                            nullptr, &exclusion_space);
++                  }) {
++      return Breaker(node, LineBreakerMode::kContent, space, line_opportunity,
++                     leading_floats, nullptr, nullptr, nullptr, &exclusion_space);
++    } else {
++      return Breaker(node, LineBreakerMode::kContent, space, line_opportunity,
++                     leading_floats, nullptr, nullptr, &exclusion_space);
++    }
++  };
++  LineBreaker line_breaker = make_breaker();
 +  line_breaker.SetBeforeOverflowResultExpansionForTesting(
 +      &SeedReusedShortShapeResult);
 +
