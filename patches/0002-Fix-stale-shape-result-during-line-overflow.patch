@@ -1,4 +1,4 @@
-From e8cda0a8fd78f69266284aeb2b97963d285d5e03 Mon Sep 17 00:00:00 2001
+From ae06c592d0af0f6a8b30a186b6b9583f3adee0af Mon Sep 17 00:00:00 2001
 From: Chromium StealthCDP Repair <automation@users.noreply.github.com>
 Date: Mon, 9 Nov 2026 05:16:55 -0600
 Subject: [PATCH 2/3] Fix stale shape result during line overflow
@@ -11,10 +11,10 @@ Reconcile Chromium 157 upstream feature-guarded clearing with the downstream unc
  3 files changed, 77 insertions(+), 5 deletions(-)
 
 diff --git a/third_party/blink/renderer/core/layout/inline/line_breaker.cc b/third_party/blink/renderer/core/layout/inline/line_breaker.cc
-index 6c8e41e99643f..48384332353f0 100644
+index 5d2fb40cb1063..a7f1c4a70c600 100644
 --- a/third_party/blink/renderer/core/layout/inline/line_breaker.cc
 +++ b/third_party/blink/renderer/core/layout/inline/line_breaker.cc
-@@ -1704,14 +1704,18 @@ LineBreaker::BreakResult LineBreaker::BreakText(
+@@ -1735,14 +1735,18 @@ LineBreaker::BreakResult LineBreaker::BreakText(
      // rewinded. Making this item long enough to overflow is enough.
      if (!shape_result) {
        DCHECK(breaker.NoResultIfOverflow());
@@ -39,10 +39,10 @@ index 6c8e41e99643f..48384332353f0 100644
      }
      DCHECK_EQ(shape_result->NumCharacters(),
 diff --git a/third_party/blink/renderer/core/layout/inline/line_breaker.h b/third_party/blink/renderer/core/layout/inline/line_breaker.h
-index 3a715a17f106f..beb47359a389f 100644
+index 4172d4d4321f5..6991eba05dae9 100644
 --- a/third_party/blink/renderer/core/layout/inline/line_breaker.h
 +++ b/third_party/blink/renderer/core/layout/inline/line_breaker.h
-@@ -117,6 +117,13 @@ class CORE_EXPORT LineBreaker {
+@@ -123,6 +123,13 @@ class CORE_EXPORT LineBreaker {
      return trailing_whitespace_;
    }
  
@@ -56,7 +56,7 @@ index 3a715a17f106f..beb47359a389f 100644
    // Find break candidates in the `item_result` and append to `context`. See
    // `LineBreakCandidate` and `LineBreakCandidateContext` for more details.
    void AppendCandidates(const InlineItemResult& item_result,
-@@ -407,6 +414,9 @@ class CORE_EXPORT LineBreaker {
+@@ -413,6 +420,9 @@ class CORE_EXPORT LineBreaker {
  
    bool disable_trailing_whitespace_collapsing_ = false;
  
@@ -67,7 +67,7 @@ index 3a715a17f106f..beb47359a389f 100644
    bool force_non_empty_if_last_line_ = false;
  
 diff --git a/third_party/blink/renderer/core/layout/inline/line_breaker_test.cc b/third_party/blink/renderer/core/layout/inline/line_breaker_test.cc
-index 5c5e94ef4890b..bfb9915848e24 100644
+index 93213f9322c6b..485de01e8bd7c 100644
 --- a/third_party/blink/renderer/core/layout/inline/line_breaker_test.cc
 +++ b/third_party/blink/renderer/core/layout/inline/line_breaker_test.cc
 @@ -141,6 +141,16 @@ class LineBreakerTest : public RenderingTest {
