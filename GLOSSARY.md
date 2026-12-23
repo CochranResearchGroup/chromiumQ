@@ -18,6 +18,11 @@ _Avoid_: Private browser, automation settings
 A particular downstream browser build undergoing qualification before release.
 _Avoid_: Installed browser, published release
 
+**Draft release**:
+A GitHub release record awaiting verified package uploads and publication.
+Its tag and release ID identify the record during recovery. A draft can
+exist with no assets and does not establish deployment.
+
 **Published release**:
 A qualified downstream browser version made available to consumers together
 with its identity and validation evidence.
