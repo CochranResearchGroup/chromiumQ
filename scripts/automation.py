@@ -218,6 +218,34 @@ class GitHub:
             raise RuntimeError('merged patch tree mismatch')
         return {'pr': pr['number'], 'source_commit': sha}
 
+    def _observe_release(self, tag, phase, *, release_id=None, expected=None, public=False):
+        """Poll reads only. A missing observation never authorizes another write."""
+        for delay in (0, 1, 2, 4, 8):
+            if delay:
+                time.sleep(delay)
+            if release_id is None:
+                release = next((r for r in self.api('releases?per_page=100')
+                                if r['tag_name'] == tag), None)
+                if release is None:
+                    continue
+            else:
+                release = self.api(f'releases/{release_id}')
+                if release['id'] != release_id or release['tag_name'] != tag:
+                    raise RuntimeError(f'Release identity changed during {phase}: {tag}')
+            if release['prerelease']:
+                raise RuntimeError(f'Refusing prerelease during {phase}: {tag}')
+            if expected is not None:
+                observed = {a['name']: a.get('digest') for a in release['assets']}
+                for name, sha in expected.items():
+                    if observed.get(name) not in (None, f'sha256:{sha}'):
+                        raise RuntimeError(f'Release digest mismatch: {tag} {name}')
+                if any(not observed.get(name) for name in expected):
+                    continue
+            if not public or not release['draft']:
+                return release
+        raise RuntimeError(f'Release {tag} not confirmed after {phase} (5 reads); '
+                           'reconcile remote state before retrying')
+
     def publish(self, ctx, integrated):
         require_release_qualification(ctx)
         tag = f'v{ctx["version"]}-chromiumq.{ctx["patch_queue_sha256"][:12]}.build.{ctx["build_recipe_sha256"][:12]}'
@@ -245,22 +273,26 @@ class GitHub:
                              'webdriver=false and isolated Agent Browser acceptance passed.\n')
             self.gh('release', 'create', tag, '--repo', self.repo, '--verify-tag', '--draft',
                     '--title', f'chromiumQ {ctx["version"]}', '--notes-file', str(notes))
-            found = next(r for r in self.api('releases?per_page=100') if r['tag_name'] == tag)
+            found = self._observe_release(tag, 'draft creation')
+        if found['prerelease']:
+            raise RuntimeError(f'Refusing prerelease: {tag}')
+        release_id = found['id']
         existing = {a['name']: a for a in found['assets']}
+        # Check all collisions before uploading even the first missing file.
         for asset in assets:
             if asset.name in existing:
                 if existing[asset.name].get('digest') != f'sha256:{expected[asset.name]}':
                     raise RuntimeError('published asset differs or lacks server digest; no overwrite')
-            else:
+            elif not found['draft']:
+                raise RuntimeError(f'Public release missing asset: {tag} {asset.name}')
+        for asset in assets:
+            if asset.name not in existing:
                 self.gh('release', 'upload', tag, str(asset), '--repo', self.repo)
-        readback = next(r for r in self.api('releases?per_page=100') if r['tag_name'] == tag)
-        observed = {a['name']: a.get('digest') for a in readback['assets']}
-        if any(observed.get(name) != f'sha256:{sha}' for name, sha in expected.items()):
-            raise RuntimeError('release asset digest readback failed')
-        self.gh('release', 'edit', tag, '--repo', self.repo, '--draft=false', '--latest')
-        final = next(r for r in self.api('releases?per_page=100') if r['tag_name'] == tag)
-        if final['draft'] or final['prerelease']:
-            raise RuntimeError('public release state not confirmed')
+        final = self._observe_release(tag, 'asset upload', release_id=release_id, expected=expected)
+        if final['draft']:
+            self.gh('release', 'edit', tag, '--repo', self.repo, '--draft=false', '--latest')
+            final = self._observe_release(tag, 'publication', release_id=release_id,
+                                          expected=expected, public=True)
         return {'tag': tag, 'url': final['html_url'], 'assets': expected}
 
     def quarantine(self, tag, reason):
@@ -361,8 +393,17 @@ class Controller:
                     raise RuntimeError('Active run build recipe changed; preserve and reconcile original run')
                 atomic_json(pending, target)
             else:
-                run_path = self.root / 'runs' / target['run_id'] / 'run.json'
-                prior = load(run_path, {})
+                # Integration exports a new queue. Discovery now sees the output
+                # digest, but the failed publication is keyed by the input digest.
+                context = run.get('context', {})
+                if (run.get('state') == 'failed' and run.get('stage') == 'publish'
+                        and all(context.get(key) == target[key] for key in
+                                ('version', 'upstream_revision', 'patch_queue_sha256', 'build_recipe_sha256'))):
+                    if not (active['id'] == run['id'] == context.get('run_id') == target_id(run['target'])):
+                        raise RuntimeError('Failed publication run identity mismatch')
+                    prior = run
+                else:
+                    prior = load(self.root / 'runs' / target['run_id'] / 'run.json', {})
                 if prior and prior['state'] in ('failed', 'rolled_back') and not requeue:
                     return {'state': 'stopped', 'id': prior['id'], 'reason': 'explicit requeue or changed input required'}
                 baseline = load(self.root / 'baseline.json', {})
@@ -376,11 +417,13 @@ class Controller:
                     return prior
                 if requeue and prior:
                     # Preserve failed attempt evidence; retry only by explicit invocation.
-                    history = self.root / 'runs' / target['run_id'] / f'previous-{time.time_ns()}.json'
+                    history = self.root / 'runs' / prior['id'] / f'previous-{time.time_ns()}.json'
                     atomic_json(history, prior)
                 run = dict(prior, state='active') if requeue and prior.get('context') else {
                     'id': target['run_id'], 'target': target, 'state': 'active', 'stage': 'prepare', 'created_at': time.time()}
                 if requeue:
+                    run.pop('error', None)
+                    run.pop('notification', None)
                     run['notification_attempt'] = prior.get('notification_attempt', 1) + 1
                 self.save(run)
             try:

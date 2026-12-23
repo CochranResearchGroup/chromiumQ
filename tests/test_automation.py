@@ -85,6 +85,30 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(result['state'],'deferred')
         controller.github.publish.assert_not_called()
 
+    def test_requeue_after_export_uses_original_publication(self):
+        controller = self.controller()
+        recipe = build_recipe_sha256()
+        target = dict(self.target, approved_patch_queue_sha256='a'*64, build_recipe_sha256=recipe)
+        identity = m.target_id(target)
+        context = dict(target, run_id=identity, patch_queue_sha256=m.patch_digest(self.root/'source'),
+                       distribution_qualification=dict(success=True, build_recipe_sha256=recipe))
+        run = dict(id=identity, target=target, stage='publish', state='failed', context=context,
+                   integration=dict(source_commit='b'*40), error='old failure')
+        controller.deploy_fn = lambda *args, **kwargs: {'status': 'committed'}
+        context['artifact'] = str(self.root/'candidate')
+        controller.save(run)
+        with patch.object(m, 'command', side_effect=self.fake_command), \
+             patch.object(controller, 'maintain', return_value={}), \
+             patch.object(m, 'headroom', side_effect=AssertionError('unexpected rebuild')):
+            self.assertEqual(controller.run()['state'], 'stopped')
+            controller.github.publish.return_value = {'tag': 'fixture'}
+            result = controller.run(requeue=True)
+        self.assertEqual((result['id'], result['state']), (identity, 'complete'))
+        self.assertNotIn('error', result)
+        controller.github.publish.assert_called_once_with(context, run['integration'])
+        history, = (controller.root/'runs'/identity).glob('previous-*.json')
+        self.assertEqual(m.load(history), run)
+
     def test_ambiguous_publication_resumes_readback_not_build(self):
         controller=self.controller()
         target=dict(self.target, approved_patch_queue_sha256=m.patch_digest(self.root/'source'), build_recipe_sha256=build_recipe_sha256())

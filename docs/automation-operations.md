@@ -72,6 +72,24 @@ build blindly. A new target/approved queue has its own identity. Stage receipts
 remain outside Git; absence of a terminal receipt does not prove remote effects
 were absent.
 
+### Publication recovery
+
+After creating a draft the controller allows five observations with delays
+of 1, 2, 4 and 8 seconds between reads. Once it has the release ID, it checks
+that ID and tag for the expected server digests and final public state.
+A delayed read never triggers a second write. A missing confirmation,
+conflicting digest, prerelease or API error stops advancement.
+
+Before an explicit requeue, compare the active failed publish receipt with
+the current Stable revision, integrated patch digest and build recipe.
+Confirm the tag points to the recorded integration commit, the draft or
+public release has the expected ID, and every existing asset matches its
+local package digest. Preserve mismatches for investigation. The original
+run ID contains the pre-integration queue digest. When the exported queue
+matches discovery, the controller keeps that original ID and archives the
+failed receipt before resuming publication. A different Stable revision or
+queue may select a new build, so do not use requeue as a general retry.
+
 Public quarantine is reserved for a **confirmed release defect**. The
 controller's `quarantine TAG --confirmed-defect EVIDENCE` command marks it
 prerelease and ineligible for latest while preserving tag/assets. A local
