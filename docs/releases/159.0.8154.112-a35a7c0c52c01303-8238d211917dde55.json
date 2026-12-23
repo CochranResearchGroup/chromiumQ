@@ -1,0 +1,10 @@
+{
+  "version": "159.0.8154.112",
+  "upstream_revision": "320e043c27115e490236803d38a3bac84239eff5",
+  "patch_queue_sha256": "0037c1f67630e6f92a8e8ebc46a5a89a3da3af4dce8aaf5ccd2df411e7b3aee9",
+  "build_recipe_sha256": "8238d211917dde550c24dabc9a1cae14411ef546b047f8bd25dcedf7ad00aa5a",
+  "gn_args_sha256": "c48179af48c83713ef789b90b60a61454588a91925e3a92ca4cbf53903020cc4",
+  "executable_sha256": "ea314ef1822294a3b19128a216f50088eb4f0c684918b2248de0323323bf72e9",
+  "qualification": "passed",
+  "retained_regression": "LineBreakerTest.*"
+}
