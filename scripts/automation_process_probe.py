@@ -4,6 +4,7 @@
 The CLI accepts no arguments or caller-selected paths. Provision this file and
 its configuration as root-owned files; it imports only the standard library.
 """
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -30,6 +31,12 @@ def _under(path, roots):
 def collect(uid, roots, proc_root=Path('/proc')):
     """Inspect every target-uid process; return only references within roots."""
     roots = [Path(root) for root in roots]
+
+    # Only lexical path membership is reusable. Always reread each PID and fd.
+    @lru_cache(maxsize=4096)
+    def under_root(path):
+        return _under(path, roots)
+
     result = {'schema': SCHEMA, 'boot_id': (proc_root / 'sys/kernel/random/boot_id').read_text().strip(),
               'uid': uid, 'roots': [str(root) for root in roots],
               'collected_at': time.time(), 'references': [], 'unknownPids': []}
@@ -50,7 +57,7 @@ def collect(uid, roots, proc_root=Path('/proc')):
             try:
                 for kind in ('exe', 'cwd'):
                     path = os.readlink(process / kind)
-                    if _under(path, roots):
+                    if under_root(path):
                         references.add((kind, path))
                 for fd in (process / 'fd').iterdir():
                     try:
@@ -58,14 +65,14 @@ def collect(uid, roots, proc_root=Path('/proc')):
                     except FileNotFoundError:
                         # A descriptor can close while the process remains live.
                         continue
-                    if _under(path, roots):
+                    if under_root(path):
                         references.add(('fd', path))
                 for line in (process / 'maps').read_text().splitlines():
                     fields = line.split(None, 5)
                     if len(fields) != 6:
                         continue
                     path = re.sub(r'\\([0-7]{3})', lambda m: chr(int(m[1], 8)), fields[5])
-                    if _under(path, roots):
+                    if under_root(path):
                         references.add(('maps', path))
             except (OSError, ValueError):
                 ambiguous = True
