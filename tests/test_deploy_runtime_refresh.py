@@ -3,9 +3,11 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import sys
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 SPEC = importlib.util.spec_from_file_location('refresh_subject', Path(__file__).resolve().parents[1] / 'scripts/automation_deploy.py')
 m = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(m)
@@ -269,6 +271,35 @@ class RefreshDeploymentOrderTests(unittest.TestCase):
         self.assertEqual(journal['status'], 'rollback_refresh_failed')
         self.assertEqual(journal['rollbackRuntimeRefresh']['state'], 'failed')
         self.assertTrue((self.state / 'deployment-halted.json').exists())
+
+
+class BrowserCustodyTests(unittest.TestCase):
+    def snapshot(self, probe):
+        root = Path('/installed')
+        identity = dict(pid=202, uid=m.os.getuid(), startTicks='20', executable='/installed/old/chrome')
+        with patch.object(Path, 'iterdir', return_value=[Path('/proc/202')]), \
+             patch.object(Path, 'stat') as stat, \
+             patch.object(m.os, 'readlink', side_effect=PermissionError), \
+             patch('automation_processes.privileged_references', return_value=probe), \
+             patch.object(m, '_runtime_process_identity', return_value=identity), \
+             patch.object(Path, 'read_bytes', return_value=b'chrome --user-data-dir=/fixture'):
+            stat.return_value.st_uid = m.os.getuid()
+            return m._runtime_browser_roots(root)
+
+    def probe(self):
+        return dict(referenceScanComplete=True, unknownPids=[], references=[
+            dict(kind='exe', pid=202, starttime=20, path='/installed/old/chrome'),
+            dict(kind='fd', pid=301, starttime=5, path='/installed/old/chrome')])
+
+    def test_verified_executable_only(self):
+        self.assertEqual([row['pid'] for row in self.snapshot(self.probe())], [202])
+
+    def test_unavailable_or_reused_pid_blocks(self):
+        reused = self.probe()
+        reused['references'][0]['starttime'] = 19
+        for probe in (None, dict(self.probe(), unknownPids=[1]), reused):
+            with self.subTest(probe=probe), self.assertRaises(m.DeploymentError):
+                self.snapshot(probe)
 
 
 if __name__ == '__main__':

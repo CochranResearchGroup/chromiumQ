@@ -109,6 +109,30 @@ class ControllerTests(unittest.TestCase):
         history, = (controller.root/'runs'/identity).glob('previous-*.json')
         self.assertEqual(m.load(history), run)
 
+    def test_requeue_deploy_respects_halt_and_skips_publication(self):
+        controller = self.controller()
+        recipe = build_recipe_sha256()
+        target = dict(self.target, approved_patch_queue_sha256='a'*64, build_recipe_sha256=recipe)
+        identity = m.target_id(target)
+        context = dict(target, run_id=identity, patch_queue_sha256=m.patch_digest(self.root/'source'),
+                       distribution_qualification=dict(success=True, build_recipe_sha256=recipe),
+                       artifact=str(self.root/'candidate'))
+        controller.save(dict(id=identity, target=target, stage='deploy', state='failed',
+                             context=context, publication=dict(tag='fixture')))
+        controller.deploy_fn = lambda *args, **kwargs: {'status': 'committed'}
+        stop = controller.root/'deployment-stopped.json'
+        m.atomic_json(stop, {'id': identity})
+        with patch.object(m, 'command', side_effect=self.fake_command), \
+             patch.object(controller, 'maintain', return_value={}), \
+             patch.object(m, 'headroom', side_effect=AssertionError('unexpected rebuild')):
+            self.assertEqual(controller.run(requeue=True)['state'], 'stopped')
+            stop.unlink()
+            self.assertEqual(controller.run()['state'], 'stopped')
+            result = controller.run(requeue=True)
+        self.assertEqual((result['id'], result['state']), (identity, 'complete'))
+        controller.github.publish.assert_not_called()
+        controller.github.integrate.assert_not_called()
+
     def test_ambiguous_publication_resumes_readback_not_build(self):
         controller=self.controller()
         target=dict(self.target, approved_patch_queue_sha256=m.patch_digest(self.root/'source'), build_recipe_sha256=build_recipe_sha256())
