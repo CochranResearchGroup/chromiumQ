@@ -35,6 +35,18 @@ class ProcessProbeTests(unittest.TestCase):
     def collect(self):
         return m.collect(os.getuid(), self.roots, self.proc)
 
+    def test_repeated_mappings_are_classified_once_but_reported_per_process(self):
+        for pid in (101, 102):
+            process = self.process(pid)
+            (process / 'maps').write_text('0-1 r--p 0 00:00 0 /owned/builds/lib.so\n' * 500)
+        with patch.object(m, '_under', wraps=m._under) as classify:
+            result = self.collect()
+        self.assertEqual([row['pid'] for row in result['references']], [101, 102])
+        self.assertEqual(result['unknownPids'], [])
+        self.assertEqual(sum(call.args[0] == '/owned/builds/lib.so'
+                             for call in classify.call_args_list), 1)
+        self.assertEqual(m.collect(os.getuid(), ['/other'], self.proc)['references'], [])
+
     def test_filters_private_paths_and_collects_every_reference_kind(self):
         process = self.process()
         (process / 'exe').unlink()
