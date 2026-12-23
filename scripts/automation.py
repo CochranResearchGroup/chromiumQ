@@ -394,13 +394,14 @@ class Controller:
                 atomic_json(pending, target)
             else:
                 # Integration exports a new queue. Discovery now sees the output
-                # digest, but the failed publication is keyed by the input digest.
+                # digest, but the failed run is keyed by the input digest.
                 context = run.get('context', {})
-                if (run.get('state') == 'failed' and run.get('stage') == 'publish'
+                if (run.get('state') in ('failed', 'rolled_back')
+                        and run.get('stage') in ('publish', 'deploy')
                         and all(context.get(key) == target[key] for key in
                                 ('version', 'upstream_revision', 'patch_queue_sha256', 'build_recipe_sha256'))):
                     if not (active['id'] == run['id'] == context.get('run_id') == target_id(run['target'])):
-                        raise RuntimeError('Failed publication run identity mismatch')
+                        raise RuntimeError('Failed release run identity mismatch')
                     prior = run
                 else:
                     prior = load(self.root / 'runs' / target['run_id'] / 'run.json', {})

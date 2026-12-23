@@ -204,3 +204,18 @@ filtering. Refresh therefore uses unfiltered `service jobs --limit 10000 --json`
 and requires integer count/matched/total equal to the returned row count. Missing,
 truncated, queued/running/lease-waiting or unknown-state results block restart.
 This preserves the existing observation boundary; it is not an admission lease.
+
+### Deployment recovery after source integration
+
+If activation stopped, compare the current selector, installed executable
+digest and Agent Browser binding against the rollback evidence. Confirm a
+fresh disposable launch of the restored version. Preserve the halt receipts
+and verify the service has no active jobs before clearing either stop.
+For a matching exported queue, version, revision and recipe, explicit requeue
+resumes the original deployment without repeating publication. Recheck the
+public release and its asset digests before doing this.
+
+During runtime refresh, a denied executable read requires a complete trusted
+process probe. The controller checks each installed browser executable and
+process start identity around command line inspection. A failed scan or
+unverifiable browser still blocks the restart.

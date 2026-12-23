@@ -155,7 +155,34 @@ def _runtime_browser_roots(root):
         except (FileNotFoundError, ProcessLookupError):
             continue
         except PermissionError as exc:
-            raise DeploymentError('Installed browser process custody is unavailable') from exc
+            # An unrelated, non-dumpable process may hide its executable.
+            # Rebuild the entire snapshot from the trusted fixed-root census.
+            from automation_processes import privileged_references
+            live = privileged_references(root)
+            if not live or not live['referenceScanComplete'] or live['unknownPids']:
+                raise DeploymentError('Installed browser process custody is unavailable') from exc
+            return _verified_browser_roots(live['references'])
+    return browsers
+
+
+def _verified_browser_roots(references):
+    browsers = []
+    for ref in references:
+        if ref['kind'] != 'exe' or Path(ref['path']).name not in ('chrome', 'chromium'):
+            continue
+        pid = ref['pid']
+        expected = dict(pid=pid, uid=os.getuid(), startTicks=str(ref['starttime']),
+                        executable=ref['path'])
+        try:
+            if _runtime_process_identity(pid) != expected:
+                raise DeploymentError('Installed browser identity differs from process probe')
+            command = (Path('/proc') / str(pid) / 'cmdline').read_bytes()
+            if _runtime_process_identity(pid) != expected:
+                raise DeploymentError('Installed browser identity changed during process check')
+        except OSError as exc:
+            raise DeploymentError('Cannot recheck installed browser identity') from exc
+        if _runtime_is_browser_root(command):
+            browsers.append(expected)
     return browsers
 
 
