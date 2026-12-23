@@ -104,12 +104,22 @@ On hosts with non-dumpable same-user processes, an optional read-only privileged
 probe can supply the missing process visibility. Provision explicitly as root
 using `scripts/install-process-probe.py --user <operator>`. This installs an
 isolated stdlib probe under `/usr/local/libexec`, a fixed UID/root configuration
-under `/etc/chromium-stealthcdp`, and a sudoers rule permitting only that probe
-with no arguments. It reads executable, cwd, open-file and mapping references;
-returns only paths within the two managed Chromium roots; and checks PID start
+under `/etc/chromiumQ`, and two argument-free sudo commands. The probe reads executable, cwd, open-file and mapping references;
+returns only paths within the configured Chromium roots; and checks PID start
 identity. The controller accepts only fresh same-boot results for its UID/root.
 Missing privileges, malformed/stale results or unreadable processes still defer
 cleanup. Kernel ptrace/dumpability and browser/service settings are unchanged.
+
+Provision from a reviewed merge using
+`sudo /usr/bin/python3 -I scripts/install-process-probe.py --user "$USER"`.
+This also installs the current probe. To restore those exact approved bytes
+without an interactive prompt, run
+`sudo -n -- /usr/local/libexec/chromiumQ-replace-probe`. The root-owned
+helper embeds the payload and replaces only the fixed probe atomically.
+It accepts no path, arguments or input payload. Reprovision as root to
+approve different bytes. Compare the installed SHA-256 with the reviewed
+probe before recovery. Retain the approval if the checkout changes.
+To revoke replacement access, remove the replacement rule with visudo.
 
 Defer a build when headroom is insufficient. Resource exhaustion fails the
 candidate without changing the installed browser. Retention deletes only

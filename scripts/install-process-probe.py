@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Provision an optional root-owned read-only probe; invoke explicitly as root."""
 import argparse
+import inspect
 import json
 import os
 from pathlib import Path
@@ -29,6 +30,35 @@ def install(path, data, mode):
         Path(temporary).unlink(missing_ok=True)
 
 
+PROBE = Path('/usr/local/libexec/chromiumQ-process-probe')
+REPLACE = Path('/usr/local/libexec/chromiumQ-replace-probe')
+
+
+def rules(user):
+    return ''.join(f'{user} ALL=(root) NOPASSWD: {command} ""\n'
+                   for command in (PROBE, REPLACE))
+
+
+def replacement_helper(data):
+    # Freeze the approved payload and destination at provisioning time.
+    return (f"""#!/usr/bin/python3 -I
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+
+APPROVED = {data!r}
+
+{inspect.getsource(install)}
+
+if __name__ == '__main__':
+    if len(sys.argv) != 1 or os.geteuid() != 0:
+        raise SystemExit('Requires root and no arguments')
+    install(Path('{PROBE}'), APPROVED, 0o755)
+""").encode()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--user', required=True)
@@ -44,16 +74,18 @@ def main():
         str(home / '.local/share/chromiumQ'),
         str(home / '.local/state/chromium-stealthcdp/automation/builds'),
         str(home / '.local/share/chromium-stealthcdp')]}
-    probe = Path('/usr/local/libexec/chromiumQ-process-probe')
+    probe = PROBE
     config_path = Path('/etc/chromiumQ/process-census.json')
-    rule = f'{args.user} ALL=(root) NOPASSWD: {probe} ""\n'
+    rule = rules(args.user)
     # Validate the exact no-arguments rule before installing privilege policy.
     with tempfile.NamedTemporaryFile(mode='w') as stream:
         stream.write(rule)
         stream.flush()
         subprocess.run(['/usr/sbin/visudo', '-cf', stream.name], check=True)
     install(config_path, (json.dumps(config, indent=2) + '\n').encode(), 0o644)
-    install(probe, Path(__file__).with_name('automation_process_probe.py').read_bytes(), 0o755)
+    data = Path(__file__).with_name('automation_process_probe.py').read_bytes()
+    install(REPLACE, replacement_helper(data), 0o755)
+    install(probe, data, 0o755)
     install(Path('/etc/sudoers.d/chromiumQ-process-probe'), rule.encode(), 0o440)
     print(json.dumps({'probe': str(probe), 'config': str(config_path), 'uid': account.pw_uid}))
 
